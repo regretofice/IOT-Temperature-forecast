@@ -1,0 +1,26 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.pytest-tmp/
+.test-work/
+pytest-cache-files-*/
+.ruff_cache/
+.mypy_cache/
+.uv-cache/
+*.egg-info/
+dist/
+build/
+
+# 运行产生的本地数据，不提交
+data/*.db
+data/*.db-shm
+data/*.db-wal
+data/*.sqlite*
+*.log
+
+# 本机编辑器和个人配置
+.idea/
+.vscode/
+.streamlit/secrets.toml
+.env

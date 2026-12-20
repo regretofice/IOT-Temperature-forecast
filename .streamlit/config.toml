@@ -1,0 +1,26 @@
+[theme]
+base = "light"
+primaryColor = "#ff0000"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f0f0f0"
+textColor = "#000000"
+font = "sans serif"
+baseRadius = "none"
+buttonRadius = "none"
+borderColor = "#000000"
+dataframeBorderColor = "#000000"
+dataframeHeaderBackgroundColor = "#000000"
+dataframeHeaderTextColor = "#ffffff"
+showSidebarBorder = true
+baseFontWeight = 400
+codeFont = "sans-serif"
+codeFontWeight = 400
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+
+[server]
+runOnSave = false
