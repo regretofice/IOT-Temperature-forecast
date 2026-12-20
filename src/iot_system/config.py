@@ -7,8 +7,10 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Iterable
 
 
 PROJECT_NAME = "区域温湿度气压物联数据平台"
@@ -93,6 +95,34 @@ def get_db_path() -> Path:
 
 def topic_for(site: str, device: str, metric: str) -> str:
     return f"iot/{site}/{device}/{metric}"
+
+
+_TOPIC_LEVEL = re.compile(r"^(?:\+|[A-Za-z0-9][A-Za-z0-9_-]{0,31})$")
+
+
+def build_metric_filters(
+    metrics: Iterable[str],
+    *,
+    site: str = "",
+    device: str = "",
+) -> list[str]:
+    """把订阅端的可读选项转换成一组具体到指标层的 MQTT 主题过滤器。
+
+    站点、设备留空表示该层使用 ``+``（任意单个层级）；不提供整包通配符
+    ``iot/+/+/+``，因此每个选中的指标都有明确、可取消的订阅。
+    """
+
+    requested = set(metrics)
+    unknown = requested.difference(METRIC_KEYS)
+    if unknown:
+        raise ValueError(f"未知指标：{', '.join(sorted(unknown))}")
+    chosen = [metric for metric in METRIC_KEYS if metric in requested]
+    site_level = site.strip() or "+"
+    device_level = device.strip() or "+"
+    for label, level in (("站点", site_level), ("设备", device_level)):
+        if not _TOPIC_LEVEL.fullmatch(level):
+            raise ValueError(f"{label}筛选只能填写字母、数字、下划线或连字符；留空表示全部，也可填 +")
+    return [topic_for(site_level, device_level, metric) for metric in chosen]
 
 
 def format_value(metric: str, value: float) -> str:

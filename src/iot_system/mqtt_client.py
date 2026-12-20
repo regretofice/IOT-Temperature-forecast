@@ -8,7 +8,7 @@ import uuid
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Callable
+from typing import Callable, Iterable
 
 import paho.mqtt.client as mqtt
 
@@ -341,6 +341,38 @@ class TelemetryReceiver:
             raise MqttConnectionError(f"取消订阅失败：{mqtt.error_string(result)}")
         with self._lock:
             self._filters.pop(topic_filter, None)
+
+    def set_subscriptions(self, topic_filters: Iterable[str], qos: int = DEFAULT_QOS) -> None:
+        """用给定过滤器替换当前订阅，返回后生效的订阅恰好是传入集合。
+
+        先添加新增项再移除旧项，避免中途失败时丢失已经有效的订阅。
+        """
+
+        if not self.is_connected:
+            raise MqttConnectionError("MQTT 尚未连接，无法修改订阅")
+        desired: list[str] = []
+        for value in topic_filters:
+            cleaned = value.strip()
+            if cleaned and cleaned not in desired:
+                desired.append(cleaned)
+        with self._lock:
+            current = set(self._filters)
+        for topic_filter in desired:
+            if topic_filter not in current:
+                self.subscribe(topic_filter, qos=qos)
+        for topic_filter in sorted(current.difference(desired)):
+            self.unsubscribe(topic_filter)
+
+    def reset_activity(self) -> None:
+        """订阅选择改变后清空旧消息与本次会话计数，便于只观察新内容。"""
+
+        with self._lock:
+            self._records.clear()
+            self._total = 0
+            self._valid = 0
+            self._invalid = 0
+            self._callback_errors = 0
+            self._last_received_at = None
 
     def snapshot(self) -> tuple[list[ReceivedRecord], dict[str, object]]:
         with self._lock:

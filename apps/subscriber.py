@@ -1,7 +1,8 @@
-"""订阅端：独立连接 Broker，实时展示接收到的主题、载荷与有效遥测。"""
+"""订阅端：独立连接 Broker，按指标/测点选择内容并实时展示接收到的遥测。"""
 
 from __future__ import annotations
 
+import html
 from datetime import datetime
 
 import pandas as pd
@@ -12,17 +13,19 @@ from iot_system.config import (
     DEFAULT_BROKER_HOST,
     DEFAULT_BROKER_PORT,
     METRICS,
+    METRIC_KEYS,
+    build_metric_filters,
 )
 from iot_system.mqtt_client import MqttConnectionError, ReceivedRecord, TelemetryReceiver
-from iot_system.ui import PLOTLY_CONFIG, banner, hero, kpi_card, pill, section, setup_page
+from iot_system.ui import banner, hero, kpi_card, pill, section, setup_page
 
 setup_page("实时订阅台")
 
 hero(
     "实时订阅台",
-    "一个独立的 MQTT 客户端。连接代理、选择主题过滤器，实时观察每条消息的观测时间、读数及格式校验结果。",
+    "一个独立的 MQTT 客户端。连接代理后按指标、站点或设备选择要接收的内容，也可输入高级主题过滤器，实时查看每条消息及校验结果。",
     role="订阅端  /  SUBSCRIBER",
-    eyebrow="LIVE SUBSCRIPTION  ·  INBOX",
+    eyebrow="LIVE SUBSCRIPTION  ·  SELECTIVE INBOX",
     number="02",
 )
 
@@ -37,21 +40,20 @@ def disconnect_subscriber() -> None:
 receiver: TelemetryReceiver | None = st.session_state.get("sub_receiver")
 connected = bool(receiver is not None and receiver.is_connected)
 receiver_present = receiver is not None
+current_filters = set(receiver.subscriptions) if receiver is not None else set()
 
 with st.sidebar:
-    st.markdown("## 连接与订阅")
-    st.caption("先启动分析端，再启动订阅端，最后回放数据。")
+    st.markdown("## 连接 Broker")
+    st.caption("先连接 Broker，再在主区域选择要订阅的指标或主题。")
     host = st.text_input("Broker 地址", value=DEFAULT_BROKER_HOST, key="sub_host", disabled=receiver_present)
     port = st.number_input("端口", min_value=1, max_value=65535, value=DEFAULT_BROKER_PORT, step=1, key="sub_port", disabled=receiver_present)
-    if st.button("连接并订阅", type="primary", width="stretch", disabled=receiver_present):
-        topic_filter = str(st.session_state.get("sub_topic", ALL_TELEMETRY_TOPIC)).strip()
+    if st.button("连接 Broker", type="primary", width="stretch", disabled=receiver_present):
         new_receiver = TelemetryReceiver(host.strip(), int(port), max_records=500)
         try:
             new_receiver.connect()
-            new_receiver.subscribe(topic_filter)
         except (MqttConnectionError, ValueError) as exc:
             new_receiver.disconnect()
-            banner(f"<b>连接或订阅失败：</b>{exc}", "error")
+            banner(f"<b>连接失败：</b>{exc}", "error")
         else:
             st.session_state.sub_receiver = new_receiver
             st.rerun()
@@ -66,33 +68,112 @@ with st.sidebar:
     else:
         st.markdown(pill("尚未连接", "off"), unsafe_allow_html=True)
     st.divider()
-    st.caption("订阅过滤器支持 MQTT 通配符：`+` 匹配一层，`#` 匹配剩余层级。默认 `iot/+/+/+` 接收全部有效主题的遥测。")
+    st.caption("订阅内容可以随时更改：点击“应用订阅”后只保留新的选择；断线重连时会自动恢复当前订阅。")
 
-section("主题过滤器")
-topic_col, action_col = st.columns([4.2, 1.1])
-with topic_col:
-    topic_input = st.text_input(
-        "订阅主题",
-        value=ALL_TELEMETRY_TOPIC,
-        key="sub_topic",
-        label_visibility="collapsed",
-        placeholder="例如 iot/demo/sim01/temperature",
-        disabled=not connected,
-    )
-with action_col:
-    subscribe_clicked = st.button("订阅主题", type="primary", width="stretch", disabled=not connected)
-    unsubscribe_clicked = st.button("取消该主题", width="stretch", disabled=not connected)
+section("选择订阅内容")
+st.caption("可按指标选择，也可用站点、设备进一步筛选。未选中的主题不会送达本页，也不会出现在实时消息表中。")
+mode = st.radio(
+    "选择方式",
+    options=["metrics", "custom"],
+    format_func=lambda value: "按指标和测点选择" if value == "metrics" else "自定义 MQTT 主题过滤器",
+    horizontal=True,
+    key="sub_mode",
+)
 
-if receiver is not None and receiver.is_connected:
+desired_filters: list[str] = []
+filter_error: str | None = None
+if mode == "metrics":
+    metric_col, site_col, device_col = st.columns([2.05, 1.0, 1.0])
+    with metric_col:
+        selected_metrics = st.multiselect(
+            "订阅指标（可多选）",
+            options=list(METRIC_KEYS),
+            default=list(METRIC_KEYS),
+            format_func=lambda metric: f"{METRICS[metric].label} · {METRICS[metric].unit}",
+            key="sub_metrics",
+        )
+    with site_col:
+        site_filter = st.text_input(
+            "站点筛选（留空 = 全部）",
+            value="",
+            placeholder="例如 demo",
+            key="sub_site_filter",
+        )
+    with device_col:
+        device_filter = st.text_input(
+            "设备筛选（留空 = 全部）",
+            value="",
+            placeholder="例如 sim01",
+            key="sub_device_filter",
+        )
     try:
-        if subscribe_clicked:
-            receiver.subscribe(topic_input.strip())
-            st.rerun()
-        if unsubscribe_clicked:
-            receiver.unsubscribe(topic_input.strip())
-            st.rerun()
+        desired_filters = build_metric_filters(
+            selected_metrics,
+            site=site_filter,
+            device=device_filter,
+        )
+    except ValueError as exc:
+        filter_error = str(exc)
+        banner(f"<b>筛选条件无效：</b>{html.escape(filter_error)}", "warn")
+    if not selected_metrics and filter_error is None:
+        banner("<b>尚未选择指标：</b>至少勾选温度、湿度、气压中的一项，才能应用订阅。", "warn")
+elif mode == "custom":
+    topic_input = st.text_input(
+        "自定义 MQTT 主题过滤器",
+        value=ALL_TELEMETRY_TOPIC,
+        key="sub_custom_topic",
+        placeholder="例如 iot/+/+/temperature、iot/demo/sim01/#",
+        help="支持 MQTT 通配符：+ 匹配一层，# 匹配剩余层级。也可输入精确主题。",
+    )
+    if topic_input.strip():
+        desired_filters = [topic_input.strip()]
+    else:
+        banner("<b>主题过滤器为空：</b>请输入一个 MQTT 主题过滤器再应用订阅。", "warn")
+    st.caption("高级模式：主题按 MQTT 原始语法提交，单个过滤器可以匹配多个指标。")
+
+if desired_filters:
+    preview = "  ".join(f"<code>{html.escape(topic)}</code>" for topic in desired_filters)
+    st.markdown(f"<div class='iot-muted'>将应用的 MQTT 主题：{preview}</div>", unsafe_allow_html=True)
+
+action_apply, action_clear, action_note = st.columns([1.05, 1.05, 3.0], vertical_alignment="bottom")
+with action_apply:
+    apply_clicked = st.button(
+        "应用订阅",
+        type="primary",
+        width="stretch",
+        disabled=not connected or filter_error is not None or not desired_filters,
+    )
+with action_clear:
+    clear_subscriptions_clicked = st.button(
+        "取消全部订阅",
+        width="stretch",
+        disabled=not connected or not current_filters,
+    )
+with action_note:
+    st.caption("变更订阅会取消未选中的旧主题，并清空旧消息与本次接收计数。")
+
+notice: str | None = None
+if apply_clicked and receiver is not None and receiver.is_connected and desired_filters and filter_error is None:
+    before = set(receiver.subscriptions)
+    try:
+        receiver.set_subscriptions(desired_filters)
     except (MqttConnectionError, ValueError) as exc:
         banner(f"<b>订阅操作失败：</b>{exc}", "error")
+    else:
+        after = set(receiver.subscriptions)
+        if after != before:
+            receiver.reset_activity()
+        notice = "订阅已应用：当前仅接收 " + "、".join(sorted(after)) if after else "订阅为空"
+if clear_subscriptions_clicked and receiver is not None and receiver.is_connected:
+    try:
+        receiver.set_subscriptions([])
+        receiver.reset_activity()
+    except (MqttConnectionError, ValueError) as exc:
+        banner(f"<b>取消订阅失败：</b>{exc}", "error")
+    else:
+        notice = "已取消全部订阅，当前不会接收任何主题。可重新选择内容后点击“应用订阅”。"
+if notice is not None:
+    banner(f"<b>订阅操作成功：</b>{html.escape(notice)}")
 
 if not connected:
     section("从这里开始")
@@ -100,11 +181,11 @@ if not connected:
         """
         <div class="iot-steps">
           <div class="iot-step"><div class="iot-step-no">STEP 01</div><div class="iot-step-title">连接 Broker</div>
-          <div class="iot-step-desc">保持地址 <b>127.0.0.1</b>、端口 <b>1883</b>，点击左侧“连接并订阅”。</div></div>
-          <div class="iot-step"><div class="iot-step-no">STEP 02</div><div class="iot-step-title">打开发布端</div>
-          <div class="iot-step-desc">连接同一个 Broker，选择日期范围后开始回放。每个时间戳依次发送温度、湿度、气压。</div></div>
-          <div class="iot-step"><div class="iot-step-no">STEP 03</div><div class="iot-step-title">观察实时消息</div>
-          <div class="iot-step-desc">本页会自动刷新消息列表和计数。无效 JSON 或主题/载荷不匹配的消息会标为“格式异常”。</div></div>
+          <div class="iot-step-desc">保持左侧 Broker 地址和端口 <b>1883</b>，点击“连接 Broker”。连接成功本身不会自动订阅任何内容。</div></div>
+          <div class="iot-step"><div class="iot-step-no">STEP 02</div><div class="iot-step-title">选择并应用订阅</div>
+          <div class="iot-step-desc">在上方勾选指标，可再填写站点或设备；点击“应用订阅”。例如只选温度，就只会收到温度主题。</div></div>
+          <div class="iot-step"><div class="iot-step-no">STEP 03</div><div class="iot-step-title">打开发布端回放</div>
+          <div class="iot-step-desc">发布消息后，本页只显示当前订阅命中的内容；可随时修改选择、取消订阅或恢复接收其他指标。</div></div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -158,29 +239,35 @@ def subscriber_view() -> None:
     online = bool(status["connected"])
     last_at = status["last_received_at"]
     last_text = last_at.strftime("%H:%M:%S") if isinstance(last_at, datetime) else "—"
+    section("实时接收状态")
     cols = st.columns(4)
     with cols[0]:
         st.markdown(kpi_card("连接状态", "已连接" if online else "已断开", "", f"{status['host']}:{status['port']}"), unsafe_allow_html=True)
     with cols[1]:
         st.markdown(kpi_card("累计接收", f"{status['total']:,}", "条", f"最近接收 {last_text}"), unsafe_allow_html=True)
     with cols[2]:
-        st.markdown(kpi_card("有效遥测", f"{status['valid']:,}", "条", "通过主题和 JSON 校验"), unsafe_allow_html=True)
+        st.markdown(kpi_card("有效遥测", f"{status['valid']:,}", "条", "仅统计当前订阅命中且通过校验的消息"), unsafe_allow_html=True)
     with cols[3]:
         invalid = int(status["invalid"])
         st.markdown(kpi_card("格式异常", f"{invalid:,}", "条", "仅展示，不参与业务判断"), unsafe_allow_html=True)
 
-    current_filters = status["filters"]
-    if current_filters:
-        chips = " ".join(f"<code>{str(item)}</code>" for item in current_filters)
-        st.markdown(f"当前订阅：{chips}", unsafe_allow_html=True)
+    current = status["filters"]
+    if current:
+        chips = " ".join(f"<code>{html.escape(str(item))}</code>" for item in current)
+        st.markdown(f"当前订阅（{len(current)} 项）：{chips}", unsafe_allow_html=True)
+    else:
+        st.markdown("<div class='iot-muted'>当前订阅：无。上方选择指标后点击“应用订阅”即可开始接收。</div>", unsafe_allow_html=True)
     if status["last_error"]:
-        banner(f"<b>连接提示：</b>{status['last_error']}", "warn")
+        banner(f"<b>连接提示：</b>{html.escape(str(status['last_error']))}", "warn")
     if not online:
         banner("连接已断开。正在等待重新连接；恢复后会自动重新订阅此前主题。", "warn")
 
     section(f"实时消息流 · 最近 {len(records)} 条")
+    if not current:
+        banner("尚未订阅任何主题。请在上方选择想看的指标或输入主题过滤器，再点击“应用订阅”。")
+        return
     if not records:
-        banner("已连接，正在等待消息。请到发布端选择数据范围并点击“开始回放”。")
+        banner("所选订阅已生效，正在等待匹配的消息。请到发布端开始回放；其他未订阅指标不会出现在这里。")
         return
     table = build_table(records)
     table_height = min(550, max(90, 41 + 35 * len(table)))
