@@ -11,6 +11,7 @@ from iot_system.forecast import (
     run_temperature_forecast,
     to_hourly_environment,
 )
+from iot_system.storage import TelemetryStore
 
 
 @pytest.fixture(scope="module")
@@ -84,3 +85,19 @@ def test_different_horizon_and_insufficient_data(wide: pd.DataFrame) -> None:
         run_temperature_forecast(wide.iloc[:600])
     with pytest.raises(ForecastError, match="预测时长"):
         run_temperature_forecast(wide, horizon_hours=48)
+
+
+def test_import_wide_into_store_then_forecast(tmp_path, wide: pd.DataFrame) -> None:
+    store = TelemetryStore(tmp_path / "import_history.db")
+    store.initialize()
+    inserted, duplicates = store.import_wide(wide)
+    assert inserted == 24617
+    assert duplicates == 0
+    again, repeated = store.import_wide(wide)
+    assert again == 0
+    assert repeated == 24617
+    stored = store.load_wide(site="demo", device="sim01")
+    result = run_temperature_forecast(stored, horizon_hours=24, holdout_days=7)
+    assert len(result.future) == 24
+    assert result.recommended == "multi_ridge"
+    assert result.metrics.loc["multi_ridge", "R²"] > 0.70

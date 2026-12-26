@@ -10,7 +10,13 @@ from typing import Iterable, Iterator
 
 import pandas as pd
 
-from .config import METRIC_KEYS, METRICS, get_db_path
+from .config import (
+    DEFAULT_DEVICE,
+    DEFAULT_SITE,
+    METRIC_KEYS,
+    METRICS,
+    get_db_path,
+)
 from .protocol import TelemetryMessage
 
 _SCHEMA = """
@@ -136,6 +142,38 @@ class TelemetryStore:
             )
             inserted = connection.total_changes - before
         return inserted, len(parameters) - inserted
+
+    def import_wide(
+        self,
+        wide: pd.DataFrame,
+        *,
+        site: str = DEFAULT_SITE,
+        device: str = DEFAULT_DEVICE,
+    ) -> tuple[int, int]:
+        """把原始文件展开后的宽表直接导入 SQLite，用于离线补齐演示数据。"""
+
+        received_at = datetime.now().astimezone().isoformat(timespec="seconds")
+        items: list[tuple[TelemetryMessage, str, str, str]] = []
+        sequence = 0
+        for timestamp, row in wide.sort_index().iterrows():
+            ts = pd.Timestamp(timestamp).to_pydatetime()
+            for metric in METRIC_KEYS:
+                value = row.get(metric)
+                if pd.isna(value):
+                    continue
+                sequence += 1
+                message = TelemetryMessage(
+                    site=site,
+                    device=device,
+                    metric=metric,
+                    ts=ts,
+                    value=float(value),
+                    unit=METRICS[metric].unit,
+                    seq=sequence,
+                    sent_at=received_at,
+                )
+                items.append((message, message.to_json(), message.topic, received_at))
+        return self.ingest_batch(items)
 
     @staticmethod
     def _time_filter(start: object | None, end: object | None) -> tuple[list[str], list[object]]:

@@ -26,7 +26,7 @@ from iot_system.config import (
     METRIC_KEYS,
     format_value,
 )
-from iot_system.data_source import select_window
+from iot_system.data_source import load_wide, select_window
 from iot_system.forecast import (
     MODEL_LABELS,
     MODEL_ORDER,
@@ -111,6 +111,14 @@ with st.sidebar:
     refresh_clicked = st.button("刷新数据与图表", width="stretch")
     st.caption(f"本地数据库：`{store.path.name}`")
     st.caption("先让发布端回放完整历史，再查看预测标签页，模型会使用数据库中已接收的全部数据。")
+    if st.button("导入原始数据（离线全量）", width="stretch", help="直接读取 data/raw 三份文件并幂等写入 SQLite，用于快速补齐演示/预测所需历史；正常联调仍走 MQTT 回放。"):
+        with st.spinner("正在展开原始文件并写入数据库…"):
+            raw_wide = load_wide()
+            inserted, duplicates = store.import_wide(raw_wide)
+        st.success(
+            f"原始数据导入完成：新增 {inserted:,} 条，重复忽略 {duplicates:,} 条。"
+        )
+        st.rerun()
 
 
 @st.fragment(run_every=1.0)
