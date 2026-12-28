@@ -11,7 +11,17 @@ import html
 
 import streamlit as st
 
-from .config import METRICS, PROJECT_NAME
+from .config import (
+    DEFAULT_TLS_ENABLED,
+    DEFAULT_MQTT_PASSWORD,
+    DEFAULT_MQTT_USERNAME,
+    DEFAULT_TLS_CA,
+    DEFAULT_TLS_CERT,
+    DEFAULT_TLS_KEY,
+    METRICS,
+    PROJECT_NAME,
+    BrokerSecurity,
+)
 
 # StyleKit Swiss International 的原始设计令牌。
 BLACK = "#000000"
@@ -750,3 +760,60 @@ PLOTLY_CONFIG = {
     "responsive": True,
     "modeBarButtonsToRemove": ["lasso2d", "select2d", "autoScale2d"],
 }
+
+
+def broker_security_inputs(prefix: str, *, disabled: bool = False) -> BrokerSecurity:
+    """Sidebar controls shared by all three MQTT roles."""
+
+    st.markdown("### 传输安全")
+    tls_enabled = st.checkbox(
+        "启用 TLS 加密（MQTTS，通常端口 8883）",
+        value=DEFAULT_TLS_ENABLED,
+        key=f"{prefix}_tls",
+        disabled=disabled,
+    )
+    tls_disabled = disabled or not tls_enabled
+    ca_certs = st.text_input(
+        "CA 证书路径",
+        value=DEFAULT_TLS_CA,
+        key=f"{prefix}_ca",
+        disabled=tls_disabled,
+        help="服务端证书由该 CA 签发；客户端会校验证书与主机名，不能关闭校验。",
+    )
+    certfile = st.text_input(
+        "客户端证书（可选，双向 TLS）",
+        value=DEFAULT_TLS_CERT,
+        key=f"{prefix}_cert",
+        disabled=tls_disabled,
+        help="仅当 Broker 要求客户端证书（require_certificate true）时填写。",
+    )
+    keyfile = st.text_input(
+        "客户端私钥（可选，双向 TLS）",
+        value=DEFAULT_TLS_KEY,
+        key=f"{prefix}_key",
+        disabled=tls_disabled,
+        help="必须与客户端证书同时填写。",
+    )
+    username = st.text_input(
+        "MQTT 用户名",
+        value=DEFAULT_MQTT_USERNAME,
+        key=f"{prefix}_username",
+        disabled=disabled,
+        help="留空表示 Broker 允许匿名；安全模式下应填写账号。",
+    )
+    password = st.text_input(
+        "MQTT 密码",
+        value=DEFAULT_MQTT_PASSWORD,
+        type="password",
+        key=f"{prefix}_password",
+        disabled=disabled,
+    )
+    st.caption("TLS 保护链路加密与完整性；用户名/密码用于客户端认证，Broker ACL 限制发布/订阅权限。")
+    return BrokerSecurity(
+        tls_enabled=bool(tls_enabled),
+        ca_certs=ca_certs.strip(),
+        certfile=certfile.strip(),
+        keyfile=keyfile.strip(),
+        username=username.strip(),
+        password=password,
+    )

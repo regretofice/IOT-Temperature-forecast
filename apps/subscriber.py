@@ -17,7 +17,7 @@ from iot_system.config import (
     build_metric_filters,
 )
 from iot_system.mqtt_client import MqttConnectionError, ReceivedRecord, TelemetryReceiver
-from iot_system.ui import banner, hero, kpi_card, pill, section, setup_page
+from iot_system.ui import banner, broker_security_inputs, hero, kpi_card, pill, section, setup_page
 
 setup_page("实时订阅台")
 
@@ -47,8 +47,9 @@ with st.sidebar:
     st.caption("先连接 Broker，再在主区域选择要订阅的指标或主题。")
     host = st.text_input("Broker 地址", value=DEFAULT_BROKER_HOST, key="sub_host", disabled=receiver_present)
     port = st.number_input("端口", min_value=1, max_value=65535, value=DEFAULT_BROKER_PORT, step=1, key="sub_port", disabled=receiver_present)
+    security = broker_security_inputs("sub", disabled=receiver_present)
     if st.button("连接 Broker", type="primary", width="stretch", disabled=receiver_present):
-        new_receiver = TelemetryReceiver(host.strip(), int(port), max_records=500)
+        new_receiver = TelemetryReceiver(host.strip(), int(port), max_records=500, security=security)
         try:
             new_receiver.connect()
         except (MqttConnectionError, ValueError) as exc:
@@ -181,7 +182,7 @@ if not connected:
         """
         <div class="iot-steps">
           <div class="iot-step"><div class="iot-step-no">STEP 01</div><div class="iot-step-title">连接 Broker</div>
-          <div class="iot-step-desc">保持左侧 Broker 地址和端口 <b>1883</b>，点击“连接 Broker”。连接成功本身不会自动订阅任何内容。</div></div>
+          <div class="iot-step-desc">保持左侧 Broker 地址和端口 <b>1883</b>（启用 TLS 时通常为 <b>8883</b>），点击“连接 Broker”。连接成功本身不会自动订阅任何内容。</div></div>
           <div class="iot-step"><div class="iot-step-no">STEP 02</div><div class="iot-step-title">选择并应用订阅</div>
           <div class="iot-step-desc">在上方勾选指标，可再填写站点或设备；点击“应用订阅”。例如只选温度，就只会收到温度主题。</div></div>
           <div class="iot-step"><div class="iot-step-no">STEP 03</div><div class="iot-step-title">打开发布端回放</div>

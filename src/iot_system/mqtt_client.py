@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import queue
+import ssl
 import threading
 import uuid
 from collections import deque
@@ -12,7 +13,7 @@ from typing import Callable, Iterable
 
 import paho.mqtt.client as mqtt
 
-from .config import DEFAULT_QOS, METRICS
+from .config import BrokerSecurity, DEFAULT_QOS, METRICS, resolve_project_path
 from .protocol import ProtocolError, TelemetryMessage
 from .storage import TelemetryStore
 
@@ -30,6 +31,30 @@ def _reason_is_failure(reason: object) -> bool:
     if flag is not None:
         return bool(flag)
     return reason not in (0, "Success")
+
+
+def apply_client_security(client: mqtt.Client, security: BrokerSecurity) -> None:
+    """Attach credentials and TLS verification settings before connecting."""
+
+    security.validate()
+    if security.username:
+        client.username_pw_set(security.username, security.password or None)
+    if not security.tls_enabled:
+        return
+    ca_certs = str(resolve_project_path(security.ca_certs))
+    certfile = str(resolve_project_path(security.certfile)) if security.certfile.strip() else None
+    keyfile = str(resolve_project_path(security.keyfile)) if security.keyfile.strip() else None
+    try:
+        client.tls_set(
+            ca_certs=ca_certs,
+            certfile=certfile,
+            keyfile=keyfile,
+            tls_version=ssl.PROTOCOL_TLS_CLIENT,
+        )
+        # Always verify the broker hostname/certificate; never silently disable it.
+        client.tls_insecure_set(False)
+    except (ValueError, ssl.SSLError, OSError) as exc:
+        raise MqttConnectionError(f"TLS 配置失败：{exc}") from exc
 
 
 @dataclass(frozen=True)
@@ -54,6 +79,7 @@ class TelemetryPublisher:
         *,
         client_id: str | None = None,
         keepalive: int = 30,
+        security: BrokerSecurity | None = None,
     ) -> None:
         self.host = host.strip()
         self.port = int(port)
@@ -61,6 +87,7 @@ class TelemetryPublisher:
             raise ValueError("Broker 地址不能为空")
         if not 1 <= self.port <= 65535:
             raise ValueError("端口必须在 1～65535 之间")
+        self.security = security or BrokerSecurity.from_env()
         self.client_id = client_id or new_client_id("publisher")
         self.keepalive = keepalive
         self._lock = threading.RLock()
@@ -74,6 +101,7 @@ class TelemetryPublisher:
             clean_session=True,
             protocol=mqtt.MQTTv311,
         )
+        apply_client_security(self._client, self.security)
         self._client.reconnect_delay_set(min_delay=1, max_delay=8)
         self._client.on_connect = self._on_connect
         self._client.on_disconnect = self._on_disconnect
@@ -103,7 +131,8 @@ class TelemetryPublisher:
         with self._lock:
             if not self._closing:
                 self._connected = False
-                self._last_error = f"无法连接 {self.host}:{self.port}，请确认 Mosquitto 服务已运行且端口正确"
+                hint = "；请检查 TLS 证书、账号密码与端口" if self.security.is_secure else ""
+                self._last_error = f"无法连接 {self.host}:{self.port}，请确认 Mosquitto 服务已运行且端口正确{hint}"
 
     def _on_disconnect(self, client, userdata, disconnect_flags, reason_code, properties) -> None:
         with self._lock:
@@ -169,6 +198,8 @@ class TelemetryPublisher:
                 "host": self.host,
                 "port": self.port,
                 "client_id": self.client_id,
+                "tls": bool(self.security.tls_enabled),
+                "username": self.security.username,
                 "last_error": self._last_error,
             }
 
@@ -185,6 +216,7 @@ class TelemetryReceiver:
         keepalive: int = 30,
         max_records: int = 500,
         on_record: Callable[[ReceivedRecord], None] | None = None,
+        security: BrokerSecurity | None = None,
     ) -> None:
         self.host = host.strip()
         self.port = int(port)
@@ -192,6 +224,7 @@ class TelemetryReceiver:
             raise ValueError("Broker 地址不能为空")
         if not 1 <= self.port <= 65535:
             raise ValueError("端口必须在 1～65535 之间")
+        self.security = security or BrokerSecurity.from_env()
         self.client_id = client_id or new_client_id("receiver")
         self.keepalive = keepalive
         self.on_record = on_record
@@ -213,6 +246,7 @@ class TelemetryReceiver:
             clean_session=True,
             protocol=mqtt.MQTTv311,
         )
+        apply_client_security(self._client, self.security)
         self._client.reconnect_delay_set(min_delay=1, max_delay=8)
         self._client.on_connect = self._on_connect
         self._client.on_disconnect = self._on_disconnect
@@ -247,7 +281,8 @@ class TelemetryReceiver:
         with self._lock:
             if not self._closing:
                 self._connected = False
-                self._last_error = f"无法连接 {self.host}:{self.port}，请确认 Mosquitto 服务已运行且端口正确"
+                hint = "；请检查 TLS 证书、账号密码与端口" if self.security.is_secure else ""
+                self._last_error = f"无法连接 {self.host}:{self.port}，请确认 Mosquitto 服务已运行且端口正确{hint}"
 
     def _on_disconnect(self, client, userdata, disconnect_flags, reason_code, properties) -> None:
         with self._lock:
@@ -389,6 +424,8 @@ class TelemetryReceiver:
                 "last_received_at": self._last_received_at,
                 "filters": sorted(self._filters),
                 "last_error": self._last_error,
+                "tls": bool(self.security.tls_enabled),
+                "username": self.security.username,
             }
         return records, status
 
@@ -427,6 +464,7 @@ class AnalysisCollector(TelemetryReceiver):
         *,
         client_id: str | None = None,
         max_records: int = 80,
+        security: BrokerSecurity | None = None,
     ) -> None:
         self.store = store
         self.store.initialize()
@@ -444,6 +482,7 @@ class AnalysisCollector(TelemetryReceiver):
             client_id=client_id or new_client_id("analysis"),
             max_records=max_records,
             on_record=self._store_record,
+            security=security,
         )
 
     def _store_record(self, record: ReceivedRecord) -> None:

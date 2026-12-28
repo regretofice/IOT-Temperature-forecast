@@ -2,7 +2,7 @@
 
 物联网应用概论课程小型项目。使用 **Python 3.12 + uv + Streamlit + Mosquitto + SQLite** 完成“发布 → Broker → 独立订阅/接收 → 持久化 → 分析预测”的流程。默认可在单机 `localhost` 演示，也支持把 Broker 放在一台电脑、发布/订阅/分析端放在同一局域网的其他电脑。
 
-> 本仓库只面向隔离的本机/实验局域网演示：Broker 使用匿名访问且没有 TLS，不应当直接暴露到公网。
+> 默认本机开发模式仍在 `127.0.0.1:1883` 使用匿名访问，便于原有脚本和单元测试；项目已提供 **MQTTS + 账号密码 + ACL** 的安全模式（`8883`），答辩和跨设备演示建议使用安全模式，见 3.4 节。两种模式都不应直接暴露到公网。
 
 ## 1. 功能
 
@@ -138,6 +138,45 @@ scripts\run_publisher.cmd BROKER_IP
 3. 三个前端都仍由客户端电脑的 `http://localhost:8501/8502/8503` 打开；只有 MQTT 流量走你的 IP:1883。数据库文件保存在客户端分析端电脑。
 4. 全量完成后订阅端有效接收 24,617 条；分析端数据库 24,617 条，预测页正常。用 `show_broker_info.cmd` 可同时给出 Broker 的监听证据。
 5. 如果连接超时，依次确认：两边在同一可互通网络（校园 Wi-Fi 可能开启客户端隔离，改用手机热点或 Radmin VPN）→ 填的是当前正确的局域网 IPv4 → Broker 状态脚本显示 `0.0.0.0` 与防火墙 Allow → 用 `Test-NetConnection <IP> -Port 1883` 检查 `TcpTestSucceeded`。
+
+### 方式 D：安全模式（MQTTS + 账号密码 + ACL，推荐答辩演示）
+
+安全模式使用 8883 端口的 MQTT over TLS（MQTTS），并在 Broker 上关闭匿名登录、启用密码文件和按角色划分的 ACL。
+
+1. 在仓库根目录生成/刷新课程演示证书、密码文件和 ACL：
+
+```powershell
+scripts\setup_broker_tls.cmd
+```
+
+需要本机有 `openssl` 或 WSL Ubuntu（内部调用 openssl），以及 Mosquitto 自带的 `mosquitto_passwd.exe`。脚本会在 `config\certs\` 生成 CA、服务器证书、私钥、密码文件和 `aclfile`（该目录已加入 `.gitignore`，不要提交私钥）。演示账号：`iot_publisher`、`iot_subscriber`、`iot_analyst`，初始密码见脚本输出和桌面《IoT项目传输安全处理说明》。
+
+2. 启动安全 Broker（保持窗口打开；不要与 1883 的 Windows 服务混淆）：
+
+```powershell
+scripts\run_secure_broker.cmd
+```
+
+它读取 [config/mosquitto.secure.conf](config/mosquitto.secure.conf)，只监听 `127.0.0.1:8883`，要求客户端使用 CA 校验证书并登录。
+
+3. 启动三端安全模式：
+
+```powershell
+# 同一台电脑
+scripts\run_secure_trio.cmd
+# 或跨设备：Broker 电脑运行安全 Broker，客户端电脑执行
+scripts\run_secure_trio.cmd <BROKER_IP>
+```
+
+三个包装脚本会分别设置 `IOT_BROKER_PORT=8883`、`IOT_TLS_ENABLED=1`、`IOT_TLS_CA=config\certs\ca.crt` 和对应角色账号；也可以单独运行 `run_secure_publisher.cmd`、`run_secure_subscriber.cmd`、`run_secure_analysis.cmd`。页面侧栏也提供 TLS、CA、客户端证书/私钥、用户名和密码输入，方便手工验证。
+
+安全模式的处理边界：
+
+- **加密与完整性**：客户端始终调用 `tls_set(..., tls_version=ssl.PROTOCOL_TLS_CLIENT)`，并调用 `tls_insecure_set(False)`，不提供跳过证书/主机名校验的开关；服务器证书 SAN 包含 `localhost`、`127.0.0.1` 和本机局域网 IPv4。
+- **认证**：`allow_anonymous false`，`mosquitto_passwd` 生成哈希密码；普通 TLS 只验证服务器，若需双向认证可在客户端证书/私钥栏填写 mTLS 文件，并在 Broker 配置 `require_certificate true`。
+- **授权**：`aclfile` 只允许发布账号写 `iot/+/+/+`，订阅账号和分析账号只读 `iot/+/+/+`，不能用订阅账号发布，也不能用发布账号窃听。
+- **默认本机边界**：安全配置默认只监听 `127.0.0.1`；局域网演示时才改为 `0.0.0.0` 并用防火墙只放行本地子网 TCP 8883，不要把 8883 映射到公网。
+- **未覆盖**：这是课程演示用自签 CA 和演示密码；生产环境应使用受管 CA、密钥库、证书轮换、最小权限账号和设备级证书。
 
 ## 4. 数据说明
 

@@ -18,10 +18,33 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATA_DIR = PROJECT_ROOT / "data" / "raw"
 DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "iot_history.db"
 
+def _env_flag(name: str, default: bool = False) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def resolve_project_path(value: str) -> Path:
+    """Resolve a certificate path relative to the repository root."""
+
+    path = Path(value).expanduser()
+    if path.is_absolute():
+        return path
+    return PROJECT_ROOT / path
+
+
+DEFAULT_TLS_ENABLED = _env_flag("IOT_TLS_ENABLED", False)
 DEFAULT_BROKER_HOST = os.environ.get("IOT_BROKER_HOST", "127.0.0.1")
-DEFAULT_BROKER_PORT = int(os.environ.get("IOT_BROKER_PORT", "1883"))
+DEFAULT_BROKER_PORT = int(os.environ.get("IOT_BROKER_PORT", "8883" if DEFAULT_TLS_ENABLED else "1883"))
+DEFAULT_TLS_CA = os.environ.get("IOT_TLS_CA", str(PROJECT_ROOT / "config" / "certs" / "ca.crt"))
+DEFAULT_TLS_CERT = os.environ.get("IOT_TLS_CERT", "")
+DEFAULT_TLS_KEY = os.environ.get("IOT_TLS_KEY", "")
+DEFAULT_MQTT_USERNAME = os.environ.get("IOT_MQTT_USERNAME", "")
+DEFAULT_MQTT_PASSWORD = os.environ.get("IOT_MQTT_PASSWORD", "")
 DEFAULT_SITE = os.environ.get("IOT_SITE_ID", "demo")
 DEFAULT_DEVICE = os.environ.get("IOT_DEVICE_ID", "sim01")
+
 
 DEFAULT_QOS = 1
 DEFAULT_REPLAY_INTERVAL = 0.02
@@ -91,6 +114,59 @@ def get_db_path() -> Path:
     """分析端 SQLite 数据库路径，可用 IOT_DB_PATH 覆盖。"""
 
     return Path(os.environ.get("IOT_DB_PATH", str(DEFAULT_DB_PATH)))
+
+
+@dataclass(frozen=True)
+class BrokerSecurity:
+    """MQTT transport security settings shared by publisher, receiver and analyst.
+
+    ``tls_enabled`` turns on MQTTS server certificate verification.  Optional
+    ``certfile`` / ``keyfile`` add mutual TLS client authentication.  When a
+    username is supplied, the password must be supplied too; credentials are
+    never included in client status snapshots.
+    """
+
+    tls_enabled: bool = False
+    ca_certs: str = ""
+    certfile: str = ""
+    keyfile: str = ""
+    username: str = ""
+    password: str = ""
+
+    @classmethod
+    def from_env(cls) -> "BrokerSecurity":
+        return cls(
+            tls_enabled=_env_flag("IOT_TLS_ENABLED", False),
+            ca_certs=os.environ.get("IOT_TLS_CA", str(PROJECT_ROOT / "config" / "certs" / "ca.crt")),
+            certfile=os.environ.get("IOT_TLS_CERT", ""),
+            keyfile=os.environ.get("IOT_TLS_KEY", ""),
+            username=os.environ.get("IOT_MQTT_USERNAME", ""),
+            password=os.environ.get("IOT_MQTT_PASSWORD", ""),
+        )
+
+    @property
+    def is_secure(self) -> bool:
+        return bool(self.tls_enabled or self.username)
+
+    def validate(self) -> None:
+        if bool(self.username.strip()) != bool(self.password):
+            raise ValueError("填写用户名时必须同时填写密码，反之亦然")
+        if not self.tls_enabled:
+            return
+        if not self.ca_certs.strip():
+            raise ValueError("启用 TLS 时必须填写 CA 证书路径")
+        ca_path = resolve_project_path(self.ca_certs)
+        if not ca_path.is_file():
+            raise ValueError(f"CA 证书不存在：{ca_path}")
+        certfile = self.certfile.strip()
+        keyfile = self.keyfile.strip()
+        if bool(certfile) != bool(keyfile):
+            raise ValueError("客户端证书 certfile 与私钥 keyfile 必须同时填写")
+        if certfile and not resolve_project_path(certfile).is_file():
+            raise ValueError(f"客户端证书不存在：{resolve_project_path(certfile)}")
+        if keyfile and not resolve_project_path(keyfile).is_file():
+            raise ValueError(f"客户端私钥不存在：{resolve_project_path(keyfile)}")
+
 
 
 def topic_for(site: str, device: str, metric: str) -> str:

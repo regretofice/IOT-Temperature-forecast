@@ -19,7 +19,16 @@ from iot_system.config import (
 from iot_system.data_source import DataSourceError, file_time_bounds, load_wide, select_window
 from iot_system.mqtt_client import MqttConnectionError, TelemetryPublisher
 from iot_system.replay import ReplayRunner, ReplaySnapshot
-from iot_system.ui import PLOTLY_CONFIG, banner, hero, kpi_card, pill, section, setup_page
+from iot_system.ui import (
+    PLOTLY_CONFIG,
+    banner,
+    broker_security_inputs,
+    hero,
+    kpi_card,
+    pill,
+    section,
+    setup_page,
+)
 
 setup_page("数据发布台")
 
@@ -92,9 +101,10 @@ with st.sidebar:
     site = st.text_input("站点标识 site", value=DEFAULT_SITE, max_chars=32, key="pub_site", disabled=client_present or active)
     device = st.text_input("设备标识 device", value=DEFAULT_DEVICE, max_chars=32, key="pub_device", disabled=client_present or active)
     st.caption("站点和设备只使用字母、数字、下划线或连字符，它们决定发布主题。")
+    security = broker_security_inputs("pub", disabled=client_present or active)
     if st.button("连接 Broker", type="primary", width="stretch", disabled=client_present or active):
         try:
-            new_client = TelemetryPublisher(host.strip(), int(port))
+            new_client = TelemetryPublisher(host.strip(), int(port), security=security)
             new_client.connect()
         except (MqttConnectionError, ValueError) as exc:
             banner(f"<b>连接失败：</b>{exc}", "error")

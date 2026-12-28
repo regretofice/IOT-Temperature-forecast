@@ -24,3 +24,7 @@ data/*.sqlite*
 .vscode/
 .streamlit/secrets.toml
 .env
+
+# 本地生成的 TLS 证书、私钥、密码文件与安全 Broker 运行日志
+config/certs/*
+!config/certs/.gitkeep

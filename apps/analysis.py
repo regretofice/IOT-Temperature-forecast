@@ -36,7 +36,7 @@ from iot_system.forecast import (
 )
 from iot_system.mqtt_client import AnalysisCollector, MqttConnectionError
 from iot_system.storage import TelemetryStore
-from iot_system.ui import PLOTLY_CONFIG, banner, hero, kpi_card, pill, section, setup_page
+from iot_system.ui import PLOTLY_CONFIG, banner, broker_security_inputs, hero, kpi_card, pill, section, setup_page
 
 setup_page("数据分析舱")
 
@@ -85,8 +85,9 @@ with st.sidebar:
         "端口", min_value=1, max_value=65535, value=DEFAULT_BROKER_PORT, step=1,
         key="analysis_port", disabled=collector_present,
     )
+    security = broker_security_inputs("analysis", disabled=collector_present)
     if st.button("启动采集并写入", type="primary", width="stretch", disabled=collector_present):
-        new_collector = AnalysisCollector(host.strip(), int(port), store)
+        new_collector = AnalysisCollector(host.strip(), int(port), store, security=security)
         try:
             new_collector.connect()
             new_collector.subscribe(ALL_TELEMETRY_TOPIC)
