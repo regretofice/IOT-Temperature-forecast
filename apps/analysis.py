@@ -36,6 +36,7 @@ from iot_system.forecast import (
 )
 from iot_system.mqtt_client import AnalysisCollector, MqttConnectionError
 from iot_system.storage import TelemetryStore
+from iot_system.farm import BY_PAIR, HOUSES, alerts, outlook
 from iot_system.ui import PLOTLY_CONFIG, banner, broker_security_inputs, hero, kpi_card, pill, section, setup_page
 
 setup_page("数据分析舱")
@@ -67,7 +68,7 @@ def stop_collector() -> None:
 
 hero(
     "数据分析舱",
-    "分析端亲自订阅 MQTT 并写入本地 SQLite。将零散的遥测读数变成可缩放的历史曲线、可量化的相关关系，以及可回测的温度预测。",
+    "分棚查看历史环境变化、指标关联和未来 24 小时温度风险。",
     role="数据处理与分析端  /  ANALYST",
     eyebrow="SUBSCRIBE  ·  STORE  ·  EXPLAIN  ·  FORECAST",
     number="03",
@@ -85,7 +86,8 @@ with st.sidebar:
         "端口", min_value=1, max_value=65535, value=DEFAULT_BROKER_PORT, step=1,
         key="analysis_port", disabled=collector_present,
     )
-    security = broker_security_inputs("analysis", disabled=collector_present)
+    with st.expander("传输安全与账号"):
+        security = broker_security_inputs("analysis", disabled=collector_present)
     if st.button("启动采集并写入", type="primary", width="stretch", disabled=collector_present):
         new_collector = AnalysisCollector(host.strip(), int(port), store, security=security)
         try:
@@ -109,9 +111,15 @@ with st.sidebar:
         st.markdown(pill("采集未启动", "off"), unsafe_allow_html=True)
     st.divider()
     st.markdown("## 数据视图")
-    refresh_clicked = st.button("刷新数据与图表", width="stretch")
+    st.button("刷新数据与图表", width="stretch")
     st.caption(f"本地数据库：`{store.path.name}`")
     st.caption("先让发布端回放完整历史，再查看预测标签页，模型会使用数据库中已接收的全部数据。")
+    if st.button("导入三棚模拟历史", width="stretch", disabled=collector_present,
+                 help="仅限演示。每棚独立入库，不修改原始测点。验收时请使用空数据库。"):
+        with st.spinner("正在生成三座大棚的历史记录…"):
+            raw = load_wide()
+            added = sum(store.import_wide(h.simulate(raw), site=h.site, device=h.device)[0] for h in HOUSES)
+        st.success(f"本次新增 {added:,} 条模拟读数，重复记录已跳过。")
     if st.button("导入原始数据（离线全量）", width="stretch", help="直接读取 data/raw 三份文件并幂等写入 SQLite，用于快速补齐演示/预测所需历史；正常联调仍走 MQTT 回放。"):
         with st.spinner("正在展开原始文件并写入数据库…"):
             raw_wide = load_wide()
@@ -157,7 +165,7 @@ if not devices:
     section("数据库还是空的")
     banner(
         "<b>第一步：</b>在左侧点击“启动采集并写入”，分析端会订阅 <code>iot/+/+/+</code>。"
-        "然后打开发布端，选择日期范围并开始回放。收到第一条有效消息后，这里会自动出现图表。"
+        "然后打开发布端，选择日期范围并开始回放。收到消息后，点击左侧“刷新数据与图表”。"
     )
     st.markdown(
         """
@@ -174,19 +182,20 @@ if not devices:
     )
     st.stop()
 
-device_pairs = [(site, device) for site, device, _ in devices]
+device_pairs = sorted((site, device) for site, device, _ in devices)
 toolbar_left, toolbar_right = st.columns([3.2, 1.1], vertical_alignment="bottom")
 with toolbar_left:
     chosen_device = st.selectbox(
         "当前分析测点",
         options=device_pairs,
-        format_func=lambda pair: f"{pair[0]} / {pair[1]}",
+        format_func=lambda pair: (BY_PAIR[pair].label + "　" if pair in BY_PAIR else "") + f"{pair[0]} / {pair[1]}",
         key="analysis_device",
     )
 with toolbar_right:
     st.caption(f"视图刷新于 {datetime.now():%H:%M:%S}")
 
 site, device = chosen_device
+house = BY_PAIR.get(chosen_device)
 wide = store.load_wide(site=site, device=device)
 if wide.empty:
     banner("该测点当前没有可读取的数据，请稍后刷新。", "warn")
@@ -225,6 +234,10 @@ with tabs[0]:
                 ),
                 unsafe_allow_html=True,
             )
+    if house:
+        st.caption(f"{house.label}　模拟预警范围　{house.temperature[0]}–{house.temperature[1]} °C　{house.humidity[0]}–{house.humidity[1]} %RH")
+        for issue, advice in alerts(house, wide.iloc[-1].to_dict()):
+            banner(f"{issue} · {advice}（演示建议）", "warn")
     window_label = st.radio(
         "观察窗口（相对最新观测时间）",
         ["最近 6 小时", "最近 24 小时", "最近 3 天", "最近 7 天", "全部"],
@@ -297,7 +310,7 @@ with tabs[2]:
     with left:
         st.markdown("**相关系数矩阵**")
         st.plotly_chart(correlation_figure(corr), theme=None, config=PLOTLY_CONFIG)
-        st.caption("四阶灰阶：浅灰表示负相关，深灰表示正相关；格内数字为相关系数，对角线为 1.00。")
+        st.caption("颜色由浅到深表示相关系数从 −1 增至 1，格内数字为相关系数。")
     with right:
         st.markdown("**两两散点与线性趋势**")
         select_x, select_y = st.columns(2)
@@ -319,7 +332,7 @@ with tabs[2]:
                 summary_text = f"同时有效的样本只有 {n_pairs} 个，无法计算相关系数。"
             banner(summary_text)
             st.plotly_chart(scatter_figure(wide, x_metric, y_metric), theme=None, config=PLOTLY_CONFIG)
-            st.caption("红色实线为普通最小二乘线性趋势，仅用于直观辅助；Spearman 秩相关下线性趋势的参考意义有限。")
+            st.caption("橙色实线为普通最小二乘线性趋势，仅用于直观辅助；Spearman 秩相关下线性趋势的参考意义有限。")
 
 with tabs[3]:
     st.caption("默认目标是温度。先按整点取小时均值，再用时间外回测比较基线；预测曲线仅代表统计模型的估计，不是确定事实。")
@@ -336,6 +349,12 @@ with tabs[3]:
         result = None
         banner(f"<b>暂时还不能给出预测：</b>{exc}", "warn")
     if result is not None:
+        if house:
+            section(f"{house.label} · 未来 {horizon_hours} 小时风险")
+            predicted = result.future[result.recommended]
+            warning = not predicted.between(*house.temperature).all()
+            banner(outlook(house, predicted), "warn" if warning else "")
+            st.caption(f"按回测优选模型「{MODEL_LABELS[result.recommended]}」与模拟阈值 {house.temperature[0]}–{house.temperature[1]} °C 计算。仅供演示。")
         recommended_metrics = result.metrics.loc[result.recommended]
         cards = st.columns(4)
         values = [
@@ -364,7 +383,7 @@ with tabs[3]:
         )
         section(f"时间外回测 · 最后 {holdout_days} 天")
         st.plotly_chart(backtest_figure(result, shown_models), theme=None, config=PLOTLY_CONFIG)
-        st.caption("黑色实线为实际小时温度，红色为直接多步岭回归（选中时），灰色为基线预测。基线越简单越容易看出模型是否真正有增益。")
+        st.caption("深绿色实线为实际小时温度，橙色为直接多步岭回归（选中时），灰色为基线预测。基线越简单越容易看出模型是否真正有增益。")
         metrics_display = result.metrics[["模型", "MAE", "RMSE", "R²"]].copy()
         for column in ["MAE", "RMSE", "R²"]:
             metrics_display[column] = metrics_display[column].round(3)
@@ -378,7 +397,7 @@ with tabs[3]:
             unsafe_allow_html=True,
         )
         st.plotly_chart(future_figure(result, shown_models), theme=None, config=PLOTLY_CONFIG)
-        st.caption("右侧浅灰区域为未来预测区间：红色为推荐模型（选中时），灰色为基线。未来真实值尚未发生，不能用这部分计算误差；模型优劣只参考上方的历史时间外回测。")
+        st.caption("右侧浅绿区域为未来预测区间：橙色为岭回归模型（选中时），灰色为基线。未来真实值尚未发生，不能用这部分计算误差；模型优劣只参考上方的历史时间外回测。")
         download_frame = result.future.copy()
         download_frame.index.name = "观测时间"
         download_frame.columns = [MODEL_LABELS[column] for column in download_frame.columns]
@@ -388,6 +407,3 @@ with tabs[3]:
             file_name=f"temperature_forecast_{result.future.index[0]:%Y%m%d_%H%M}.csv",
             mime="text/csv",
         )
-
-if refresh_clicked:
-    st.rerun()

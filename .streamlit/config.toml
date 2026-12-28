@@ -1,20 +1,16 @@
 [theme]
 base = "light"
-primaryColor = "#ff0000"
+primaryColor = "#087e56"
 backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#f0f0f0"
-textColor = "#000000"
+secondaryBackgroundColor = "#edf3ef"
+textColor = "#172e25"
 font = "sans serif"
-baseRadius = "none"
-buttonRadius = "none"
-borderColor = "#000000"
-dataframeBorderColor = "#000000"
-dataframeHeaderBackgroundColor = "#000000"
-dataframeHeaderTextColor = "#ffffff"
-showSidebarBorder = true
-baseFontWeight = 400
-codeFont = "sans-serif"
-codeFontWeight = 400
+baseRadius = "large"
+buttonRadius = "full"
+borderColor = "#dbe6df"
+dataframeHeaderBackgroundColor = "#e9f4ee"
+dataframeHeaderTextColor = "#164e38"
+showSidebarBorder = false
 
 [browser]
 gatherUsageStats = false

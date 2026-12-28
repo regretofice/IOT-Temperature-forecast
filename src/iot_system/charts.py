@@ -1,8 +1,4 @@
-"""Plotly 图表构造器 — Swiss International 数据可视化版本。
-
-数据图形同样服从网格与排印：纯白画布、黑色主数据、灰色次级数据与网格、
-信号红只用于预测主模型、趋势线和当前关键点。无柔和过渡、无多色系。
-"""
+"""温室与原始测点共用图表。"""
 
 from __future__ import annotations
 
@@ -17,14 +13,14 @@ from .analytics import linear_fit
 from .config import METRICS, METRIC_KEYS
 from .forecast import MODEL_LABELS, MODEL_ORDER, ForecastResult
 
-BLACK = "#000000"
+INK = "#144c3b"
 WHITE = "#ffffff"
-RED = "#ff0000"
-RULE = "#d4d4d4"
-MUTED = "#666666"
+ORANGE = "#e67b21"
+RULE = "#e4eee8"
+MUTED = "#637987"
 MID_GREY = "#a3a3a3"
-DARK_GREY = "#767676"
-HOVER = "#f0f0f0"
+DARK_GREY = "#aacbbc"
+HOVER = "#eaf7ef"
 FONT = '"Helvetica Neue", Inter, Arial, "Microsoft YaHei", sans-serif'
 
 
@@ -35,19 +31,19 @@ def _base_layout(
     legend: bool = True,
     hovermode: str = "x unified",
 ) -> go.Figure:
-    """共同坐标系统：黑色轴规则、浅灰水平网格、左对齐的顶部图例。"""
+    """共同坐标系统：深绿坐标轴、浅灰水平网格、左对齐的顶部图例。"""
 
     fig.update_layout(
         height=height,
         margin=dict(l=24, r=20, t=68, b=44),
         paper_bgcolor=WHITE,
         plot_bgcolor=WHITE,
-        colorway=[BLACK, MUTED, MID_GREY, RED],
-        font=dict(family=FONT, size=13, color=BLACK),
+        colorway=[INK, MUTED, MID_GREY, ORANGE],
+        font=dict(family=FONT, size=13, color=INK),
         hoverlabel=dict(
             bgcolor=WHITE,
-            bordercolor=BLACK,
-            font=dict(family=FONT, size=13, color=BLACK),
+            bordercolor=INK,
+            font=dict(family=FONT, size=13, color=INK),
         ),
         legend=dict(
             orientation="h",
@@ -58,27 +54,27 @@ def _base_layout(
             bgcolor=WHITE,
             bordercolor=WHITE,
             borderwidth=0,
-            font=dict(family=FONT, size=13, color=BLACK),
+            font=dict(family=FONT, size=13, color=INK),
             itemsizing="constant",
         )
         if legend
         else dict(),
         showlegend=legend,
         hovermode=hovermode,
-        transition=dict(duration=0),
+        transition=dict(duration=320),
     )
     fig.update_xaxes(
         showgrid=False,
         showline=True,
-        linecolor=BLACK,
+        linecolor=INK,
         linewidth=1,
         mirror=False,
         zeroline=False,
         ticks="outside",
-        tickcolor=BLACK,
+        tickcolor=INK,
         ticklen=4,
         tickwidth=1,
-        tickfont=dict(family=FONT, size=11, color=BLACK),
+        tickfont=dict(family=FONT, size=11, color=INK),
         automargin=True,
     )
     fig.update_yaxes(
@@ -86,15 +82,15 @@ def _base_layout(
         gridcolor=RULE,
         gridwidth=1,
         showline=True,
-        linecolor=BLACK,
+        linecolor=INK,
         linewidth=1,
         zeroline=False,
         ticks="outside",
-        tickcolor=BLACK,
+        tickcolor=INK,
         ticklen=4,
         tickwidth=1,
-        tickfont=dict(family=FONT, size=11, color=BLACK),
-        title_font=dict(family=FONT, size=11, color=BLACK),
+        tickfont=dict(family=FONT, size=11, color=INK),
+        title_font=dict(family=FONT, size=11, color=INK),
         automargin=True,
     )
     return fig
@@ -114,14 +110,14 @@ def _empty_figure(message: str, height: int = 380) -> go.Figure:
         yanchor="middle",
         align="left",
         showarrow=False,
-        font=dict(family=FONT, size=15, color=BLACK),
+        font=dict(family=FONT, size=15, color=INK),
     )
     fig.update_layout(
         height=height,
         margin=dict(l=24, r=20, t=24, b=24),
         paper_bgcolor=WHITE,
         plot_bgcolor=WHITE,
-        font=dict(family=FONT, size=15, color=BLACK),
+        font=dict(family=FONT, size=15, color=INK),
         xaxis=dict(visible=False),
         yaxis=dict(visible=False),
     )
@@ -129,7 +125,7 @@ def _empty_figure(message: str, height: int = 380) -> go.Figure:
 
 
 def overview_figure(wide: pd.DataFrame, height: int = 620) -> go.Figure:
-    """三个指标共享时间轴，以黑白分面呈现；每个分面的标题左对齐。"""
+    """三个指标共享时间轴，以彩色分面呈现；每个分面的标题左对齐。"""
 
     titles = [f"{METRICS[m].label}　{METRICS[m].unit}" for m in METRIC_KEYS]
     fig = make_subplots(
@@ -148,7 +144,7 @@ def overview_figure(wide: pd.DataFrame, height: int = 620) -> go.Figure:
                 y=series.to_numpy(),
                 mode="lines",
                 name=spec.label,
-                line=dict(color=BLACK, width=2.0, shape="linear"),
+                line=dict(color={"temperature":"#e67b21","humidity":"#139975","pressure":"#4788bf"}[metric], width=2.3, shape="linear"),
                 connectgaps=False,
                 hovertemplate=f"%{{x|%Y-%m-%d %H:%M}}<br><b>%{{y:.{spec.decimals}f}} {spec.unit}</b><extra></extra>",
             ),
@@ -158,7 +154,7 @@ def overview_figure(wide: pd.DataFrame, height: int = 620) -> go.Figure:
         fig.update_yaxes(title_text=spec.unit, title_standoff=8, row=row, col=1)
     _base_layout(fig, height=height, legend=False)
     for annotation in fig.layout.annotations:
-        annotation.font = dict(family=FONT, size=15, color=BLACK)
+        annotation.font = dict(family=FONT, size=15, color=INK)
         annotation.xanchor = "left"
         annotation.x = 0.0
         annotation.yshift = 4
@@ -166,7 +162,7 @@ def overview_figure(wide: pd.DataFrame, height: int = 620) -> go.Figure:
 
 
 def history_figure(wide: pd.DataFrame, metric: str, height: int = 470) -> go.Figure:
-    """灰色细线是原始观测，黑线是日均值，红色只标记区间末值。"""
+    """灰色细线是原始观测，深绿线是日均值，橙色只标记区间末值。"""
 
     series = wide[metric].astype("float64")
     valid = series.dropna()
@@ -193,8 +189,8 @@ def history_figure(wide: pd.DataFrame, metric: str, height: int = 470) -> go.Fig
                 y=daily.to_numpy(),
                 mode="lines+markers",
                 name="日均值",
-                line=dict(color=BLACK, width=2.4),
-                marker=dict(size=5, color=WHITE, symbol="square", line=dict(color=BLACK, width=1.5)),
+                line=dict(color=INK, width=2.4),
+                marker=dict(size=5, color=WHITE, symbol="circle", line=dict(color=INK, width=1.5)),
                 hovertemplate=f"%{{x|%Y-%m-%d}}<br>日平均 <b>%{{y:.{spec.decimals}f}} {spec.unit}</b><extra></extra>",
             )
         )
@@ -205,7 +201,7 @@ def history_figure(wide: pd.DataFrame, metric: str, height: int = 470) -> go.Fig
             y=[last_value],
             mode="markers",
             name="区间末值",
-            marker=dict(color=RED, size=8, symbol="square", line=dict(color=BLACK, width=1)),
+            marker=dict(color=ORANGE, size=8, symbol="circle", line=dict(color=INK, width=1)),
             hovertemplate=f"%{{x|%Y-%m-%d %H:%M}}<br>区间末值 <b>{last_value:.{spec.decimals}f} {spec.unit}</b><extra></extra>",
         )
     )
@@ -223,14 +219,14 @@ def correlation_figure(corr: pd.DataFrame, height: int = 380) -> go.Figure:
     text = [[("—" if not np.isfinite(v) else f"{v:.2f}") for v in row] for row in values]
     # 离散色阶而非装饰性渐变：四个可区分的印刷灰阶。
     steps = [
-        [0.0, "#f0f0f0"],
-        [0.2499, "#f0f0f0"],
-        [0.25, "#d4d4d4"],
-        [0.4999, "#d4d4d4"],
-        [0.5, "#a3a3a3"],
-        [0.7499, "#a3a3a3"],
-        [0.75, "#767676"],
-        [1.0, "#767676"],
+        [0.0, "#eaf7ef"],
+        [0.2499, "#eaf7ef"],
+        [0.25, "#e4eee8"],
+        [0.4999, "#e4eee8"],
+        [0.5, "#cce4d9"],
+        [0.7499, "#cce4d9"],
+        [0.75, "#aacbbc"],
+        [1.0, "#aacbbc"],
     ]
     fig = go.Figure(
         go.Heatmap(
@@ -242,32 +238,32 @@ def correlation_figure(corr: pd.DataFrame, height: int = 380) -> go.Figure:
             colorscale=steps,
             text=text,
             texttemplate="%{text}",
-            # 最深灰阶为 #767676，对纯黑文字仍有 4.6:1 以上对比度，因此全矩阵统一黑字。
-            textfont=dict(family=FONT, size=20, color=BLACK),
+            # 矩阵采用浅色阶和深绿字。
+            textfont=dict(family=FONT, size=20, color=INK),
             hovertemplate="%{y} × %{x}<br>相关系数 <b>%{z:.3f}</b><extra></extra>",
             colorbar=dict(
                 thickness=12,
                 len=0.88,
                 tickvals=[-1, -0.5, 0, 0.5, 1],
                 ticktext=["−1", "−0.5", "0", "+0.5", "+1"],
-                tickfont=dict(family=FONT, size=11, color=BLACK),
+                tickfont=dict(family=FONT, size=11, color=INK),
                 outlinewidth=0,
                 bgcolor=WHITE,
-                title=dict(text="r", side="right", font=dict(family=FONT, size=13, color=BLACK)),
+                title=dict(text="r", side="right", font=dict(family=FONT, size=13, color=INK)),
             ),
             xgap=3,
             ygap=3,
-            hoverlabel=dict(bgcolor=WHITE, bordercolor=BLACK, font=dict(family=FONT, size=13, color=BLACK)),
+            hoverlabel=dict(bgcolor=WHITE, bordercolor=INK, font=dict(family=FONT, size=13, color=INK)),
         )
     )
-    fig.update_yaxes(autorange="reversed", showgrid=False, showline=False, ticks="", tickfont=dict(family=FONT, size=15, color=BLACK))
-    fig.update_xaxes(showgrid=False, showline=False, ticks="", tickfont=dict(family=FONT, size=15, color=BLACK))
+    fig.update_yaxes(autorange="reversed", showgrid=False, showline=False, ticks="", tickfont=dict(family=FONT, size=15, color=INK))
+    fig.update_xaxes(showgrid=False, showline=False, ticks="", tickfont=dict(family=FONT, size=15, color=INK))
     fig.update_layout(
         height=height,
         margin=dict(l=60, r=12, t=24, b=24),
         paper_bgcolor=WHITE,
         plot_bgcolor=WHITE,
-        font=dict(family=FONT, size=13, color=BLACK),
+        font=dict(family=FONT, size=13, color=INK),
     )
     return fig
 
@@ -284,7 +280,7 @@ def scatter_figure(wide: pd.DataFrame, x_metric: str, y_metric: str, height: int
             y=pair[y_metric],
             mode="markers",
             name="同时有效观测",
-            marker=dict(color=BLACK, size=5, symbol="square", opacity=0.30, line=dict(width=0)),
+            marker=dict(color=INK, size=5, symbol="circle", opacity=0.30, line=dict(width=0)),
             hovertemplate=f"{xspec.label} %{{x:.1f}} {xspec.unit}<br>{yspec.label} <b>%{{y:.1f}} {yspec.unit}</b><extra></extra>",
         )
     )
@@ -297,23 +293,23 @@ def scatter_figure(wide: pd.DataFrame, x_metric: str, y_metric: str, height: int
                 y=slope * x_line + intercept,
                 mode="lines",
                 name="线性趋势",
-                line=dict(color=RED, width=2.2),
+                line=dict(color=ORANGE, width=2.2),
                 hoverinfo="skip",
             )
         )
     _base_layout(fig, height=height, hovermode="closest")
-    fig.update_xaxes(title_text=f"{xspec.label}（{xspec.unit}）", title_font=dict(family=FONT, size=13, color=BLACK), title_standoff=10)
+    fig.update_xaxes(title_text=f"{xspec.label}（{xspec.unit}）", title_font=dict(family=FONT, size=13, color=INK), title_standoff=10)
     fig.update_yaxes(title_text=f"{yspec.label}（{yspec.unit}）")
     return fig
 
 
 def _model_palette() -> dict[str, str]:
-    # 红只给被推荐的预测模型，其余使用中性灰阶，绝不混用多种品牌色。
-    return {"persistence": "#a3a3a3", "seasonal_naive": "#666666", "multi_ridge": RED}
+    # 岭回归使用橙色，两条基线使用灰色。
+    return {"persistence": "#a3a3a3", "seasonal_naive": "#637987", "multi_ridge": ORANGE}
 
 
 def backtest_figure(result: ForecastResult, shown_models: list[str], height: int = 500) -> go.Figure:
-    """样本外回测：黑色实际值、灰色基线、信号红推荐模型。"""
+    """样本外回测：深绿实际值、灰色基线、橙色岭回归。"""
 
     context_start = result.test_start - pd.Timedelta(hours=72)
     observed = result.hourly.loc[context_start:]
@@ -324,7 +320,7 @@ def backtest_figure(result: ForecastResult, shown_models: list[str], height: int
             y=observed.to_numpy(),
             mode="lines",
             name="实际小时温度",
-            line=dict(color=BLACK, width=2.6),
+            line=dict(color=INK, width=2.6),
             hovertemplate="%{x|%m-%d %H:%M}<br>实际 <b>%{y:.2f} °C</b><extra></extra>",
         )
     )
@@ -343,7 +339,7 @@ def backtest_figure(result: ForecastResult, shown_models: list[str], height: int
                 hovertemplate=f"%{{x|%m-%d %H:%M}}<br>{MODEL_LABELS[model]} <b>%{{y:.2f}} °C</b><extra></extra>",
             )
         )
-    fig.add_vline(x=result.test_start, line_width=1, line_color=BLACK)
+    fig.add_vline(x=result.test_start, line_width=1, line_color=INK)
     fig.add_annotation(
         x=result.test_start,
         y=1.055,
@@ -351,7 +347,7 @@ def backtest_figure(result: ForecastResult, shown_models: list[str], height: int
         text="回测起点 / HOLDOUT",
         showarrow=False,
         xanchor="left",
-        font=dict(family=FONT, size=11, color=BLACK),
+        font=dict(family=FONT, size=11, color=INK),
     )
     _base_layout(fig, height=height)
     fig.update_yaxes(title_text="温度（°C）")
@@ -359,7 +355,7 @@ def backtest_figure(result: ForecastResult, shown_models: list[str], height: int
 
 
 def future_figure(result: ForecastResult, shown_models: list[str], height: int = 440) -> go.Figure:
-    """黑色为最近 48h 实际小时温度，右侧浅灰区域内是未来预测。"""
+    """深绿色为最近 48h 实际小时温度，右侧浅绿区域内是未来预测。"""
 
     tail = result.hourly.iloc[-48:]
     fig = go.Figure()
@@ -369,8 +365,8 @@ def future_figure(result: ForecastResult, shown_models: list[str], height: int =
             y=tail.to_numpy(),
             mode="lines+markers",
             name="最近实际小时温度",
-            line=dict(color=BLACK, width=2.4),
-            marker=dict(size=4, color=BLACK, symbol="square"),
+            line=dict(color=INK, width=2.4),
+            marker=dict(size=4, color=INK, symbol="circle"),
             hovertemplate="%{x|%m-%d %H:%M}<br>实际 <b>%{y:.2f} °C</b><extra></extra>",
         )
     )
@@ -391,7 +387,7 @@ def future_figure(result: ForecastResult, shown_models: list[str], height: int =
                 mode="lines+markers" if is_main else "lines",
                 name=MODEL_LABELS[model],
                 line=dict(color=palette[model], width=2.4 if is_main else 1.65),
-                marker=dict(size=5, color=WHITE, symbol="square", line=dict(color=palette[model], width=1.4)) if is_main else dict(),
+                marker=dict(size=5, color=WHITE, symbol="circle", line=dict(color=palette[model], width=1.4)) if is_main else dict(),
                 hovertemplate=f"%{{x|%m-%d %H:%M}}<br>{MODEL_LABELS[model]} <b>%{{y:.2f}} °C</b><extra></extra>",
             )
         )
@@ -403,7 +399,7 @@ def future_figure(result: ForecastResult, shown_models: list[str], height: int =
         layer="below",
         line_width=0,
     )
-    fig.add_vline(x=anchor_x, line_width=1, line_color=BLACK)
+    fig.add_vline(x=anchor_x, line_width=1, line_color=INK)
     fig.add_annotation(
         x=anchor_x,
         y=1.055,
@@ -411,7 +407,7 @@ def future_figure(result: ForecastResult, shown_models: list[str], height: int =
         text="预测区间 / FORECAST",
         showarrow=False,
         xanchor="left",
-        font=dict(family=FONT, size=11, color=BLACK),
+        font=dict(family=FONT, size=11, color=INK),
     )
     _base_layout(fig, height=height)
     fig.update_yaxes(title_text="温度（°C）")

@@ -1,0 +1,52 @@
+.stApp{background:radial-gradient(ellipse 65% 520px at 8% 0%,#dfefe5,transparent),radial-gradient(ellipse 60% 450px at 100% 0%,#fbf2e0,transparent),#f4f6f5;color:#192e27}
+.stApp, .stApp p,.stApp input,.stApp button,.stApp h1,.stApp h2,.stApp h3{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.stApp header[data-testid=stHeader]{background:transparent;height:2.85rem}
+.stMainBlockContainer{max-width:1390px;padding:3rem 3.5vw 4rem}
+.stApp [data-testid=stSidebar]{background:#ffffffc9;backdrop-filter:blur(28px);border:0;box-shadow:8px 0 52px #1a493809}
+.stApp [data-testid=stSidebarUserContent]{padding-top:0}
+.stApp [data-testid=stSidebar] h2{font-size:21px;letter-spacing:-.5px}
+.stApp [data-testid=stSidebar] h3{font-size:16px}
+.stApp [data-testid=stSidebar] details,.stApp [data-baseweb=select]>div,.stApp [data-baseweb=base-input],.stApp [data-baseweb=input]{border-radius:14px}
+.stApp [data-testid=stBaseButton-primary]{box-shadow:0 5px 15px #07835622}
+.stApp [data-testid=stBaseButton-secondary],.stApp [data-testid=stDownloadButton] button{background:#ffffffd9;border-color:#dce5df}
+.stApp [data-testid=stButton] button,.stApp [data-testid=stDownloadButton] button{transition:.18s ease;border-radius:15px;min-height:42px}
+.stApp button:active{transform:scale(.98)}
+.stApp [data-testid=stPlotlyChart]{background:white;border-radius:24px;overflow:hidden;padding:6px}
+.stApp [data-testid=stDataFrame]{border-radius:18px;overflow:hidden}
+.stApp [data-baseweb=tab-list]{gap:6px;background:#e3ebe6;padding:4px;border-radius:18px;width:fit-content;max-width:100%}
+.stApp [data-baseweb=tab]{border-radius:14px;padding:2px 18px;height:38px;color:#485a54}
+.stApp [data-baseweb=tab][aria-selected=true]{background:white;box-shadow:0 2px 6px #182e2514;color:#116344}
+.stApp [data-baseweb=tab-highlight],.stApp [data-baseweb=tab-border]{display:none}
+.grove-nav,.grove-brand,.grove-links,.grove-head{display:flex;align-items:center}
+.grove-nav{justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:3px}
+.grove-brand{gap:10px;font-size:19px;font-weight:700;letter-spacing:.4px}
+.grove-brand .grove-leaf{background:linear-gradient(140deg,#49bd77,#00794c);padding:7px;border-radius:13px;width:38px;height:38px;box-shadow:0 4px 12px #12774722}
+.grove-links{gap:3px;flex-wrap:wrap;border-radius:30px;background:#ffffff90;backdrop-filter:blur(20px);padding:5px;border:1px solid #fff;box-shadow:0 4px 14px #14372506}
+.stApp .grove-links a{padding:8px clamp(10px,1.5vw,25px);color:#486659;font-size:14px;text-decoration:none;border-radius:25px;transition:.2s}
+.stApp .grove-links a:hover{background:#fff;color:#085d40}
+.stApp .grove-links a.active{background:#126d4d;color:#fff;font-weight:600}
+.grove-head{justify-content:space-between;gap:16px;margin:8px 0}
+.grove-head h1{margin:0;line-height:1.2;font-size:clamp(30px,3vw,42px);padding:0 0 6px;letter-spacing:-1.2px;font-weight:720;color:#132e24}
+.grove-head p{line-height:1.5;font-size:14px;color:#53685e;margin:0}
+.grove-sun{width:66px;flex:none;animation:float 5s ease-in-out infinite;filter:drop-shadow(0 6px 9px #a972241a)}
+@keyframes float{50%{transform:translateY(-4px)}}
+.iot-section{font-size:21px;font-weight:680;letter-spacing:-.55px;margin-top:14px}
+.iot-kpi,.iot-step{background:#ffffffde;border-radius:23px;padding:18px 20px;box-shadow:0 6px 24px #1b453108;border:1px solid #fff;min-height:130px}
+.iot-kpi-label,.iot-step-no{font-size:14px;color:#486359;font-weight:600}
+.iot-kpi-value{font-size:clamp(23px,2.2vw,35px);font-weight:680;letter-spacing:-.6px;font-variant-numeric:tabular-nums;line-height:1.3;padding:6px 0;color:#123e2d;overflow-wrap:anywhere}
+.iot-kpi-unit{font-size:15px;margin-left:5px;color:#5c786c}
+.iot-kpi-caption,.iot-step-desc,.iot-muted{font-size:13px;line-height:1.6;color:#61736a;overflow-wrap:anywhere}
+.iot-kpi-value.is-compact{font-size:clamp(16px,1.5vw,23px)}
+.iot-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.iot-step-no{color:#167e56;font-size:12px}
+.iot-step-title{font-size:18px;font-weight:650;margin:9px 0}
+.iot-pill{background:#ddf5e6;color:#126344;font-size:13px;padding:6px 12px;border-radius:22px;display:inline-flex;gap:6px;align-items:center}
+.iot-pill:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.iot-pill.off{background:#ecf0ee;color:#54665e}
+.iot-banner{padding:14px 18px;background:#e2f4e9;color:#165942;border-radius:17px;font-size:14px;line-height:1.65;overflow-wrap:anywhere}
+.iot-banner.warn,.iot-pill.warn{background:#fff0da;color:#884608}
+.iot-banner.error{background:#ffe7e1;color:#942f1e}
+@media(max-width:760px){.grove-links{width:100%;justify-content:space-between}.stApp .grove-links a{font-size:13px;padding:7px 9px}.grove-nav{margin-bottom:6px}.grove-head{margin:0}.grove-sun{width:48px}.iot-steps{grid-template-columns:1fr}.iot-kpi{min-height:0;padding:14px 17px}.stMainBlockContainer{padding:3.5rem 16px}.stApp [data-baseweb=tab]{padding:0 9px}}
+@media(prefers-reduced-motion:reduce){.grove-sun{animation:none}}
+
+.grove-head .grove-sun{width:72px;height:64px;object-fit:contain}.grove-brand .grove-leaf{box-sizing:border-box;width:38px;height:38px}.stApp .grove-head h1,.stApp .grove-head p{margin:0!important}

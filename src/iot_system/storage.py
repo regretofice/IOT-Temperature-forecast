@@ -241,6 +241,16 @@ class TelemetryStore:
         wide.index = pd.DatetimeIndex(wide.index, name="timestamp")
         return wide.astype("float64")
 
+    def recent_wide(self, site: str, device: str) -> pd.DataFrame:
+        """按指定测点最新观测时间读取一天数据，避免定时重读全库。"""
+        with self._connection() as connection:
+            latest = connection.execute(
+                "SELECT MAX(ts) FROM observations WHERE site = ? AND device = ?",
+                (site, device),
+            ).fetchone()[0]
+        start = pd.Timestamp(latest) - pd.Timedelta(hours=24) if latest else None
+        return self.load_wide(site=site, device=device, start=start, end=latest)
+
     def devices(self) -> list[tuple[str, str, int]]:
         with self._connection() as connection:
             rows = connection.execute(

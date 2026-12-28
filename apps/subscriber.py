@@ -17,13 +17,14 @@ from iot_system.config import (
     build_metric_filters,
 )
 from iot_system.mqtt_client import MqttConnectionError, ReceivedRecord, TelemetryReceiver
+from iot_system.farm import BY_PAIR, HOUSES, alerts
 from iot_system.ui import banner, broker_security_inputs, hero, kpi_card, pill, section, setup_page
 
 setup_page("实时订阅台")
 
 hero(
     "实时订阅台",
-    "一个独立的 MQTT 客户端。连接代理后按指标、站点或设备选择要接收的内容，也可输入高级主题过滤器，实时查看每条消息及校验结果。",
+    "按大棚、设备或指标订阅，查看消息校验结果和温湿度提醒。",
     role="订阅端  /  SUBSCRIBER",
     eyebrow="LIVE SUBSCRIPTION  ·  SELECTIVE INBOX",
     number="02",
@@ -47,7 +48,8 @@ with st.sidebar:
     st.caption("先连接 Broker，再在主区域选择要订阅的指标或主题。")
     host = st.text_input("Broker 地址", value=DEFAULT_BROKER_HOST, key="sub_host", disabled=receiver_present)
     port = st.number_input("端口", min_value=1, max_value=65535, value=DEFAULT_BROKER_PORT, step=1, key="sub_port", disabled=receiver_present)
-    security = broker_security_inputs("sub", disabled=receiver_present)
+    with st.expander("传输安全与账号"):
+        security = broker_security_inputs("sub", disabled=receiver_present)
     if st.button("连接 Broker", type="primary", width="stretch", disabled=receiver_present):
         new_receiver = TelemetryReceiver(host.strip(), int(port), max_records=500, security=security)
         try:
@@ -84,6 +86,10 @@ mode = st.radio(
 desired_filters: list[str] = []
 filter_error: str | None = None
 if mode == "metrics":
+    preset = st.selectbox("大棚快捷选择", [-1, *range(len(HOUSES))],
+        format_func=lambda i: "全部测点 / 手动筛选" if i == -1 else HOUSES[i].label,
+        key="sub_preset", index=0)
+    house = HOUSES[preset] if preset != -1 else None
     metric_col, site_col, device_col = st.columns([2.05, 1.0, 1.0])
     with metric_col:
         selected_metrics = st.multiselect(
@@ -96,16 +102,14 @@ if mode == "metrics":
     with site_col:
         site_filter = st.text_input(
             "站点筛选（留空 = 全部）",
-            value="",
             placeholder="例如 demo",
-            key="sub_site_filter",
+            value=house.site if house else "", disabled=bool(house), key=f"sub_site_filter_{preset}",
         )
     with device_col:
         device_filter = st.text_input(
             "设备筛选（留空 = 全部）",
-            value="",
             placeholder="例如 sim01",
-            key="sub_device_filter",
+            value=house.device if house else "", disabled=bool(house), key=f"sub_device_filter_{preset}",
         )
     try:
         desired_filters = build_metric_filters(
@@ -174,6 +178,10 @@ if clear_subscriptions_clicked and receiver is not None and receiver.is_connecte
     else:
         notice = "已取消全部订阅，当前不会接收任何主题。可重新选择内容后点击“应用订阅”。"
 if notice is not None:
+    st.session_state.sub_notice = notice
+    st.rerun()
+notice = st.session_state.pop("sub_notice", None)
+if notice:
     banner(f"<b>订阅操作成功：</b>{html.escape(notice)}")
 
 if not connected:
@@ -270,6 +278,20 @@ def subscriber_view() -> None:
     if not records:
         banner("所选订阅已生效，正在等待匹配的消息。请到发布端开始回放；其他未订阅指标不会出现在这里。")
         return
+    # 读取到达顺序最新的一行，避免将不同观测时间的值拼成一组。
+    latest = {}
+    for record in records:
+        m = record.message
+        if not record.valid or not m:
+            continue
+        house = BY_PAIR.get((m.site, m.device))
+        if house:
+            ts, values = latest.setdefault(house, (m.ts, {}))
+            if m.ts == ts:
+                values.setdefault(m.metric, m.value)
+    for house, (ts, values) in latest.items():
+        for issue, advice in alerts(house, values):
+            banner(f"{house.label}　{ts:%m-%d %H:%M}　{issue} · {advice}（模拟预警）", "warn")
     table = build_table(records)
     table_height = min(550, max(90, 41 + 35 * len(table)))
     st.dataframe(

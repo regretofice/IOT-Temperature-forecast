@@ -45,6 +45,12 @@
 
 
 
+四、青禾智慧农业园区应用
+双击 scripts\run_overview.cmd 可在 8504 离线预览，双击 scripts\run_farm.cmd 可启动四页。
+三棚联调时，先启动分析采集，再选择大棚和指标应用订阅，最后在发布端选择“智慧农业”并回放。
+草莓、番茄、黄瓜各有一个模拟测点。三棚全量共 73,851 条，单棚温度 8,207 条。
+课程验收仍采用下面的默认模式。请在空库中验收，或按测点独立核对。
+
 五、软件运行速查
 运行环境：Windows 10/11 + uv 管理的 Python 3.12 + Mosquitto 2.x（仅服务端主机需安装 Mosquitto）。
 首次在项目根目录执行：uv sync --locked
@@ -56,7 +62,7 @@
   4. scripts\run_publisher.cmd   → http://localhost:8501，连接 Broker 后点击“开始回放”。
 默认完整回放约 2 分 44 秒，共发送 24,617 条有效读数；订阅端有效接收 24,617 条，分析端入库 24,617 条。
 
-测试命令：uv run --locked pytest（当前 34 项通过）。
+测试命令：uv run --locked pytest（共 48 项，集成用例依赖对应 Broker 和证书环境）。
 局域网多设备：Broker 主机由管理员运行 scripts\setup_broker_lan.cmd，其他主机用
 scripts\run_remote_trio.cmd <Broker_IP> 或分别传入 Broker IP；演示后运行
 scripts\restore_broker_local.cmd 恢复。详细步骤与故障排查见 docs/软件说明.docx。

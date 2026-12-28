@@ -280,7 +280,7 @@ def run_temperature_forecast(
     if n_hours < required:
         raise ForecastError(
             f"目前只有 {n_hours} 小时的小时序列，至少需要 {required} 小时；"
-            "请继续回放历史数据，或在左侧点击“导入原始数据（离线全量）”补齐。"
+            "请继续回放当前测点的历史数据，或在分析端导入对应历史。"
         )
 
     test_start_pos = n_hours - test_hours

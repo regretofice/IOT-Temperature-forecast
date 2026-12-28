@@ -12,6 +12,7 @@ from typing import Callable, Iterable, Mapping
 import pandas as pd
 
 from .config import DEFAULT_QOS, DEFAULT_SITE, DEFAULT_DEVICE, METRICS
+from .farm import House
 from .protocol import TelemetryMessage
 
 
@@ -25,6 +26,7 @@ class ReplaySnapshot:
     completed_ticks: int
     last_timestamp: datetime | None
     last_values: dict[str, float]
+    last_source: str
     seq: int
     error: str | None
 
@@ -48,10 +50,12 @@ class ReplayRunner:
         *,
         site: str = DEFAULT_SITE,
         device: str = DEFAULT_DEVICE,
+        houses: tuple[House, ...] = (),
     ) -> None:
         self._publish_fn = publish_fn
         self.site = site
         self.device = device
+        self.houses = houses
         self._lock = threading.RLock()
         self._stop_event = threading.Event()
         self._pause_requested = False
@@ -64,6 +68,7 @@ class ReplayRunner:
         self._completed_ticks = 0
         self._last_timestamp: datetime | None = None
         self._last_values: dict[str, float] = {}
+        self._last_source = ""
         self._seq = 0
         self._error: str | None = None
 
@@ -103,12 +108,13 @@ class ReplayRunner:
             if not points:
                 raise ValueError("当前筛选范围内没有可发布的数值")
             self._planned_ticks = len(points)
-            self._planned_messages = sum(len(values) for _, values in points)
+            self._planned_messages = sum(len(values) for _, values in points) * (len(self.houses) or 1)
             self._sent_messages = 0
             self._failed_messages = 0
             self._completed_ticks = 0
             self._last_timestamp = None
             self._last_values = {}
+            self._last_source = ""
             self._seq = 0
             self._error = None
             self._stop_event.clear()
@@ -139,27 +145,31 @@ class ReplayRunner:
                 with self._lock:
                     self._state = "running"
 
-                for metric, value in values.items():
-                    if self._stop_event.is_set():
-                        break
-                    with self._lock:
-                        next_seq = self._seq + 1
-                    message = TelemetryMessage(
-                        site=self.site,
-                        device=self.device,
-                        metric=metric,
-                        ts=timestamp,
-                        value=value,
-                        unit=METRICS[metric].unit,
-                        seq=next_seq,
-                        sent_at=datetime.now().astimezone().isoformat(timespec="seconds"),
-                    )
-                    self._publish_fn(message)
-                    with self._lock:
-                        self._seq = next_seq
-                        self._sent_messages += 1
-                        self._last_timestamp = timestamp
-                        self._last_values = dict(values)
+                for house in self.houses or (None,):
+                    readings = (values if house is None else
+                                {k: house.reading(k, v, timestamp) for k, v in values.items()})
+                    for metric, value in readings.items():
+                        if self._stop_event.is_set():
+                            break
+                        with self._lock:
+                            next_seq = self._seq + 1
+                        message = TelemetryMessage(
+                            site=house.site if house else self.site,
+                            device=house.device if house else self.device,
+                            metric=metric,
+                            ts=timestamp,
+                            value=value,
+                            unit=METRICS[metric].unit,
+                            seq=next_seq,
+                            sent_at=datetime.now().astimezone().isoformat(timespec="seconds"),
+                        )
+                        self._publish_fn(message)
+                        with self._lock:
+                            self._seq = next_seq
+                            self._sent_messages += 1
+                            self._last_timestamp = timestamp
+                            self._last_values = dict(readings)
+                            self._last_source = house.label if house else "原始数据"
                 if self._stop_event.is_set():
                     break
                 with self._lock:
@@ -222,6 +232,7 @@ class ReplayRunner:
                 completed_ticks=self._completed_ticks,
                 last_timestamp=self._last_timestamp,
                 last_values=dict(self._last_values),
+                last_source=self._last_source,
                 seq=self._seq,
                 error=self._error,
             )

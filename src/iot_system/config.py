@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Iterable
 
 
-PROJECT_NAME = "区域温湿度气压物联数据平台"
+PROJECT_NAME = "青禾智慧农业园区"
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATA_DIR = PROJECT_ROOT / "data" / "raw"
 DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "iot_history.db"

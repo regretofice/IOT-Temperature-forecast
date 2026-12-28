@@ -18,6 +18,7 @@ from iot_system.config import (
 )
 from iot_system.data_source import DataSourceError, file_time_bounds, load_wide, select_window
 from iot_system.mqtt_client import MqttConnectionError, TelemetryPublisher
+from iot_system.farm import HOUSES
 from iot_system.replay import ReplayRunner, ReplaySnapshot
 from iot_system.ui import (
     PLOTLY_CONFIG,
@@ -70,7 +71,7 @@ def disconnect_publisher() -> None:
 
 hero(
     "数据发布台",
-    "把三份历史观测变成可观察的 MQTT 遥测流。选择时间范围和指标，按原始观测时间顺序回放，其他两台主机即可实时接收。",
+    "回放原始气象记录，或为三座大棚模拟传感器数据。",
     role="发布端  /  PUBLISHER",
     eyebrow="SENSOR REPLAY  ·  MQTT QOS 1",
     number="01",
@@ -90,6 +91,22 @@ client_present = client is not None
 snapshot: ReplaySnapshot | None = runner.snapshot() if runner is not None else None
 active = bool(snapshot is not None and snapshot.is_active)
 
+mode = st.segmented_control("数据来源", ["课程验收", "智慧农业"], default="课程验收",
+                            required=True, disabled=active, key="source_mode")
+farm = mode == "智慧农业"
+houses = ()
+if farm:
+    selected = st.multiselect("回放大棚", list(range(len(HOUSES))), default=list(range(len(HOUSES))),
+                              format_func=lambda i: HOUSES[i].label, key="pub_houses", disabled=active)
+    houses = tuple(HOUSES[i] for i in selected)
+    if not houses:
+        st.warning("请选择至少一个大棚")
+    else:
+        st.caption("模拟读数沿用原始观测时间和缺测位置。 " + "　".join(
+            f"{h.crop}  {h.site}/{h.device}" for h in houses))
+else:
+    st.caption("原始三指标按观测时间回放。默认全量共 24,617 条，保留缺测。")
+
 with st.sidebar:
     st.markdown("## 连接控制")
     st.caption("本机演示使用 127.0.0.1；跨主机时填写 Broker 电脑的局域网 IP。")
@@ -98,10 +115,11 @@ with st.sidebar:
         "端口", min_value=1, max_value=65535, value=DEFAULT_BROKER_PORT, step=1,
         key="pub_port", disabled=client_present or active,
     )
-    site = st.text_input("站点标识 site", value=DEFAULT_SITE, max_chars=32, key="pub_site", disabled=client_present or active)
-    device = st.text_input("设备标识 device", value=DEFAULT_DEVICE, max_chars=32, key="pub_device", disabled=client_present or active)
-    st.caption("站点和设备只使用字母、数字、下划线或连字符，它们决定发布主题。")
-    security = broker_security_inputs("pub", disabled=client_present or active)
+    site = st.text_input("站点标识 site", value=DEFAULT_SITE, max_chars=32, key="pub_site", disabled=farm or client_present or active)
+    device = st.text_input("设备标识 device", value=DEFAULT_DEVICE, max_chars=32, key="pub_device", disabled=farm or client_present or active)
+    st.caption("农业模式使用各棚固定测点，上方标识仅在课程模式生效。" if farm else "站点和设备决定 MQTT 主题。")
+    with st.expander("传输安全与账号"):
+        security = broker_security_inputs("pub", disabled=client_present or active)
     if st.button("连接 Broker", type="primary", width="stretch", disabled=client_present or active):
         try:
             new_client = TelemetryPublisher(host.strip(), int(port), security=security)
@@ -193,6 +211,8 @@ else:
     selected_wide = select_window(wide, start_date, end_date, selected_metrics)
 
 planned_messages = int(selected_wide[selected_metrics].notna().sum().sum()) if selected_metrics else 0
+if farm:
+    planned_messages *= len(houses)
 planned_ticks = int(selected_wide[selected_metrics].notna().any(axis=1).sum()) if selected_metrics else 0
 estimate = duration_text(planned_ticks * float(interval))
 plan_cols = st.columns(4)
@@ -200,7 +220,7 @@ plan_values = [
     ("本次计划消息", f"{planned_messages:,}", "条", "空读数自动跳过"),
     ("涉及时间戳", f"{planned_ticks:,}", "个", "按观测时间升序发送"),
     ("预计用时", estimate, "", f"每个时间戳间隔 {float(interval):.2f} 秒"),
-    ("发布目标", f"{site.strip() or '—'}/{device.strip() or '—'}", "", "主题：iot/site/device/metric"),
+    ("发布目标", f"{len(houses)} 座大棚" if farm else f"{site.strip() or '—'}/{device.strip() or '—'}", "", "主题：iot/site/device/metric"),
 ]
 for col, (label, value, unit, caption) in zip(plan_cols, plan_values):
     with col:
@@ -218,7 +238,7 @@ with actions[3]:
     stop_clicked = st.button("停止", width="stretch", disabled=not active)
 
 if start_clicked and client is not None and selected_metrics:
-    new_runner = ReplayRunner(client.publish, site=site.strip(), device=device.strip())
+    new_runner = ReplayRunner(client.publish, site=site.strip(), device=device.strip(), houses=houses)
     try:
         new_runner.start(selected_wide, selected_metrics, interval=float(interval))
     except (ValueError, RuntimeError) as exc:
@@ -244,6 +264,8 @@ def live_status() -> None:
     is_online = bool(live_client is not None and live_client.is_connected)
     live_snapshot = live_runner.snapshot() if live_runner is not None else None
     state = live_snapshot.state if live_snapshot is not None else "idle"
+    if active and state in {"stopped", "error"}:
+        st.rerun()
     state_text, state_kind = STATE_LABELS.get(state, (state, "off"))
 
     cols = st.columns(4)
@@ -277,11 +299,14 @@ def live_status() -> None:
                 f"{METRICS[m].label} <b>{format_value(m, v)} {METRICS[m].unit}</b>"
                 for m, v in live_snapshot.last_values.items()
             )
-            banner(f"最近一组读数：{parts}　<span style='color:#718096'>观测于 {last_time}</span>")
+            source = live_snapshot.last_source
+            banner(f"{source} · 最近一组读数：{parts}　<span style='color:#718096'>观测于 {last_time}</span>")
         if live_snapshot.error:
             banner(f"<b>发布中断：</b>{live_snapshot.error}", "error")
         elif live_snapshot.state == "finished":
-            banner("回放已完成。订阅端、分析端应已收到全部已发送消息，可在分析端刷新查看。")
+            if active:
+                st.rerun()
+            banner("回放完成。请在接收端核对本次订阅范围和计数。")
         elif not is_online:
             banner("发布连接已断开。历史回放可重新连接后从头开始；已入库的数据不受影响。", "warn")
 
