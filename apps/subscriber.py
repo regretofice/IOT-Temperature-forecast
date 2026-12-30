@@ -16,6 +16,7 @@ from iot_system.config import (
     METRIC_KEYS,
     build_metric_filters,
 )
+from iot_system.message_filters import filter_messages
 from iot_system.mqtt_client import MqttConnectionError, ReceivedRecord, TelemetryReceiver
 from iot_system.farm import BY_PAIR, HOUSES, alerts
 from iot_system.ui import banner, broker_security_inputs, hero, kpi_card, pill, section, setup_page
@@ -31,11 +32,18 @@ hero(
 )
 
 
+def reset_table_filters() -> None:
+    st.session_state.flow_metrics = []
+    st.session_state.flow_quality = "全部"
+    st.session_state.flow_query = ""
+
+
 def disconnect_subscriber() -> None:
     receiver: TelemetryReceiver | None = st.session_state.get("sub_receiver")
     if receiver is not None:
         receiver.disconnect()
     st.session_state.pop("sub_receiver", None)
+    reset_table_filters()
 
 
 receiver: TelemetryReceiver | None = st.session_state.get("sub_receiver")
@@ -168,11 +176,13 @@ if apply_clicked and receiver is not None and receiver.is_connected and desired_
         after = set(receiver.subscriptions)
         if after != before:
             receiver.reset_activity()
+            reset_table_filters()
         notice = "订阅已应用：当前仅接收 " + "、".join(sorted(after)) if after else "订阅为空"
 if clear_subscriptions_clicked and receiver is not None and receiver.is_connected:
     try:
         receiver.set_subscriptions([])
         receiver.reset_activity()
+        reset_table_filters()
     except (MqttConnectionError, ValueError) as exc:
         banner(f"<b>取消订阅失败：</b>{exc}", "error")
     else:
@@ -275,9 +285,27 @@ def subscriber_view() -> None:
     if not current:
         banner("尚未订阅任何主题。请在上方选择想看的指标或输入主题过滤器，再点击“应用订阅”。")
         return
+    metric_col, quality_col, query_col, reset_col = st.columns(
+        [1.25, 1.2, 1.55, 0.65], vertical_alignment="bottom", gap="small",
+    )
+    metrics = metric_col.segmented_control(
+        "指标（可多选，留空看全部）", list(METRIC_KEYS), selection_mode="multi",
+        format_func=lambda key: METRICS[key].label, key="flow_metrics", width="stretch",
+    )
+    st.session_state.setdefault("flow_quality", "全部")
+    quality = quality_col.segmented_control(
+        "消息质量", ["全部", "有效", "异常"], required=True,
+        key="flow_quality", width="stretch",
+    )
+    query = query_col.text_input(
+        "主题搜索", placeholder="站点、设备、作物或主题", icon=":material/search:", key="flow_query",
+    )
+    reset_col.button("重置筛选", key="flow_reset", on_click=reset_table_filters, width="stretch")
     if not records:
-        banner("所选订阅已生效，正在等待匹配的消息。请到发布端开始回放；其他未订阅指标不会出现在这里。")
+        banner("订阅已生效，正在等待消息。可以提前设置表格筛选条件。")
         return
+    visible = filter_messages(records, metrics, quality, query)
+    st.caption(f"显示 {len(visible)} / {len(records)} 条　仅筛选本表，不影响订阅、接收统计和大棚预警。")
     # 读取到达顺序最新的一行，避免将不同观测时间的值拼成一组。
     latest = {}
     for record in records:
@@ -292,7 +320,10 @@ def subscriber_view() -> None:
     for house, (ts, values) in latest.items():
         for issue, advice in alerts(house, values):
             banner(f"{house.label}　{ts:%m-%d %H:%M}　{issue} · {advice}（模拟预警）", "warn")
-    table = build_table(records)
+    if not visible:
+        st.info("最近的消息中没有匹配项。请调整条件或点击「重置筛选」。")
+        return
+    table = build_table(visible)
     table_height = min(550, max(90, 41 + 35 * len(table)))
     st.dataframe(
         table,
